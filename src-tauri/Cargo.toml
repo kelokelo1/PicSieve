@@ -1,0 +1,45 @@
+[package]
+name = "shaituqi"
+version = "1.5.0"
+description = "筛图器 v1.5 (Tauri)"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+image = { version = "0.25.5", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp", "tiff"] }
+jpeg-decoder = { version = "0.3", default-features = false }
+percent-encoding = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+# 老板键（全局快捷键）
+tauri-plugin-global-shortcut = "2"
+# 监听文件夹变化，新图自动出现
+notify = "8"
+# 读取照片 EXIF 拍摄时间
+kamadak-exif = "0.6"
+# 把卡片拖到其它软件（原生拖放）
+drag = "2.1"
+
+# Windows 图像组件（WIC）：解码 HEIC / AVIF 等浏览器和 image 库都不支持的格式
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_Graphics_Imaging"] }
+
+[features]
+# 默认嵌入前端资源，直接 cargo build 就是可发布的 exe，不依赖 tauri-cli
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# 测试/调试时也让图片解码依赖以优化模式编译，否则 debug 解码慢 10 倍以上
+[profile.dev.package."*"]
+opt-level = 3

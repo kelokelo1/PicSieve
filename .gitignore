@@ -1,0 +1,20 @@
+# 编译产物
+src-tauri/target/
+src-tauri/gen/
+/dist/
+*.exe
+*.dll
+
+# 本机编译配置（MinGW 不支持中文路径，本机把编译目录指到纯英文路径）
+src-tauri/.cargo/
+
+# 运行时数据：程序把这些放在 exe 旁边，都是个人数据，不能提交
+/config.json
+/recycle_map.json
+/回收站/
+/cache/
+*.tmp
+.write_probe
+
+# ������ߣ�build.ps1 -Package �Զ����أ�
+/.tools/

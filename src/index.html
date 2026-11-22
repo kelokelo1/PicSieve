@@ -1,0 +1,167 @@
+﻿<!doctype html>
+<html lang="zh-CN" data-theme="light" class="booting">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>筛图器</title>
+  <!-- 主题由 Rust 在页面加载前注入（window.__BOOT_THEME），这里立刻套用，深色启动不闪浅色 -->
+  <script>document.documentElement.dataset.theme = window.__BOOT_THEME === 'dark' ? 'dark' : 'light';</script>
+  <!-- 启动画面：样式全部内联，不依赖 styles.css，第一帧就能画出来 -->
+  <style>
+    #splash { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: #f3f4f8; --p: #5160e8;
+      transition: opacity .2s cubic-bezier(.4, 0, 1, 1), transform .2s cubic-bezier(.4, 0, 1, 1); }
+    [data-theme="dark"] #splash { background: #0d0f13; --p: #8691ff; }
+    #splash.out { opacity: 0; transform: scale(1.03); pointer-events: none; }
+    #splash .m { position: relative; width: 96px; height: 96px; }
+    #splash i { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 6px; background: var(--p); opacity: 0; }
+    #splash i:nth-child(1) { --x: -12px; --y: -12px; --a: 1; --n: 0; }
+    #splash i:nth-child(2) { --x: 12px; --y: -12px; --a: .75; --n: 1; }
+    #splash i:nth-child(3) { --x: -12px; --y: 12px; --a: .55; --n: 2; }
+    #splash i:nth-child(4) { --x: 12px; --y: 12px; --a: .35; --n: 3; }
+    #splash.go i { animation: spSq .32s cubic-bezier(.2, .8, .2, 1) calc(var(--n) * 50ms) both; }
+    @keyframes spSq {
+      from { opacity: 0; transform: translate(calc(var(--x) * 3), calc(var(--y) * 3)) scale(.4) rotate(-12deg); }
+      to { opacity: var(--a); transform: translate(var(--x), var(--y)); }
+    }
+    /* 系统设置了「减少动画」：只淡入，不移动不旋转 */
+    @media (prefers-reduced-motion: reduce) {
+      #splash.go i { animation-name: spFade; }
+      #splash.out { transform: none; }
+      @keyframes spFade { from { opacity: 0; transform: translate(var(--x), var(--y)); } to { opacity: var(--a); transform: translate(var(--x), var(--y)); } }
+    }
+  </style>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="splash" aria-hidden="true"><div class="m"><i></i><i></i><i></i><i></i></div></div>
+  <script>
+    /*
+     * 启动流程：页面解析到这里 → 通知 Rust 显示窗口（app_ready）→ 下一帧开始拼合动画
+     * → app.js 初始化完成（__splashDone）且动画已播至少 420ms → 淡出；最多停留 1.5 秒
+     */
+    (function () {
+      var sp = document.getElementById('splash'), root = document.documentElement;
+      var t0 = 0, ready = false, gone = false, MIN = 560, MAX = 1800;
+      root.classList.add('splashing');
+      function leave() {
+        if (gone) return;
+        gone = true;
+        sp.classList.add('out');
+        root.classList.remove('splashing');
+        root.classList.add('reveal');
+        setTimeout(function () { sp.remove(); }, 240);
+        setTimeout(function () { root.classList.remove('reveal'); }, 1000);
+      }
+      function tryLeave() {
+        if (!ready || !t0) return;
+        var left = MIN - (performance.now() - t0);
+        if (left <= 0) leave(); else setTimeout(leave, left);
+      }
+      function go() {
+        if (t0) return;
+        t0 = performance.now();
+        sp.classList.add('go');
+        setTimeout(leave, MAX);
+        tryLeave();
+      }
+      window.__splashDone = function () { ready = true; tryLeave(); };
+      var core = window.__TAURI__ && window.__TAURI__.core;
+      var shown = core ? core.invoke('app_ready').catch(function () {}) : Promise.resolve();
+      shown.then(function () { requestAnimationFrame(function () { requestAnimationFrame(go); }); });
+      setTimeout(go, 600); // 保险：窗口事件异常时也照常开始
+    })();
+  </script>
+  <header class="topbar">
+    <div class="brand">
+      <img class="logo" src="icon.png" alt="" draggable="false" />
+      <span class="brand-name">筛图器</span>
+    </div>
+    <nav class="tabs" id="tabs">
+      <button data-view="filter" class="active"><i data-icon="grid"></i>筛选</button>
+      <button data-view="classify"><i data-icon="tag"></i>分类</button>
+    </nav>
+    <div class="paths">
+      <button class="chip" id="srcChip" title="选择图片文件夹（也可以把文件夹拖进窗口）">
+        <i data-icon="folder"></i><span class="chip-label">图片</span><span class="chip-val" id="srcVal">未选择</span>
+      </button>
+      <button class="chip" id="dstChip" title="选择目标文件夹（左键单击图片会移动到这里）">
+        <i data-icon="target"></i><span class="chip-label">目标</span><span class="chip-val" id="dstVal">未选择</span>
+      </button>
+    </div>
+    <div class="spacer"></div>
+    <div class="tools">
+      <label class="select">
+        <select id="sortSel" title="排序方式">
+          <option value="0">按文件名</option>
+          <option value="1">按修改时间</option>
+          <option value="2">按文件大小</option>
+          <option value="3">按拍摄时间</option>
+        </select>
+      </label>
+      <button class="icon-btn" id="reverseBtn" title="倒序"><i data-icon="sort"></i></button>
+      <button class="icon-btn" id="refreshBtn" title="重新扫描文件夹"><i data-icon="refresh"></i></button>
+      <button class="icon-btn" id="similarBtn" title="找相似图：连拍、重复保存的图片放在一起挑"><i data-icon="similar"></i></button>
+      <span class="divider"></span>
+      <button class="icon-btn" id="privacyBtn" title="防窥：一段时间不动鼠标就遮住画面"><i data-icon="eyeoff"></i></button>
+      <button class="icon-btn" id="themeBtn" title="切换明暗主题"><i data-icon="moon"></i></button>
+      <button class="icon-btn" id="recycleBtn" title="回收站"><i data-icon="trash"></i></button>
+      <button class="icon-btn" id="settingsBtn" title="设置"><i data-icon="settings"></i></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="filterView" class="view active">
+      <div class="grid" id="grid"></div>
+      <footer class="bottombar">
+        <div class="pager">
+          <button class="btn ghost" id="prevBtn" title="上一页（A）"><i data-icon="left"></i>上一页</button>
+          <span class="page-label" id="pageLabel"></span>
+          <button class="btn ghost" id="nextBtn" title="下一页（D）">下一页<i data-icon="right"></i></button>
+        </div>
+        <div class="hint" id="hint">左键 移动 · 右键 删除 · 中键 放大 · A / D 翻页 · Backspace / 鼠标侧键 删除本页 · Ctrl+Z 撤销</div>
+        <div class="bar-actions">
+          <button class="btn" id="undoBtn" title="撤销（Ctrl+Z）"><i data-icon="undo"></i>撤销</button>
+          <button class="btn danger" id="deletePageBtn" title="把本页全部删除到回收站（Backspace）"><i data-icon="trash"></i>删除本页</button>
+        </div>
+      </footer>
+    </section>
+
+    <section id="classifyView" class="view">
+      <div class="stage" id="stage">
+        <img id="stageImg" alt="" draggable="false" />
+        <video id="stageVideo" controls loop draggable="false"></video>
+        <div class="stage-empty" id="stageEmpty"></div>
+        <button class="nav prev" id="cPrev" title="上一张（A）"><i data-icon="left"></i></button>
+        <button class="nav next" id="cNext" title="下一张（D）"><i data-icon="right"></i></button>
+        <div class="counter" id="cCount">0 / 0</div>
+        <div class="stage-blur" id="stageBlur" hidden title="清晰度偏低，可能拍糊了">可能模糊</div>
+      </div>
+      <aside class="side">
+        <div class="panel">
+          <div class="panel-title">图片信息</div>
+          <dl class="info" id="cInfo"></dl>
+          <div class="row-btns grid2">
+            <button class="btn sm" id="cOpen"><i data-icon="external"></i>打开</button>
+            <button class="btn sm" id="cReveal"><i data-icon="folder"></i>所在位置</button>
+            <button class="btn sm" id="cCopy"><i data-icon="copy"></i>复制一份</button>
+            <button class="btn sm danger" id="cDelete" title="删除到回收站（Delete）"><i data-icon="trash"></i>删除</button>
+          </div>
+        </div>
+        <div class="panel grow">
+          <div class="panel-title">分类文件夹 <span class="muted">数字键 1-9 快速归类</span></div>
+          <div class="cat-list" id="catList"></div>
+          <div class="row-btns">
+            <button class="btn sm primary" id="catAddParent" title="选一个文件夹，把它的所有子文件夹加为分类"><i data-icon="plus"></i>添加子文件夹</button>
+            <button class="btn sm" id="catAddOne" title="把选中的文件夹本身加为一个分类"><i data-icon="plus"></i>添加单个</button>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <div id="layer"></div>
+  <div class="privacy" id="privacy"><div><i data-icon="eyeoff"></i><p>移动鼠标以继续</p></div></div>
+  <div class="toasts" id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>
